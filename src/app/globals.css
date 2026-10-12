@@ -1,0 +1,141 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    /* Editorial Kinetic Minimalism - Linen & Botanical Slate */
+    --background: 45 20% 98%;          /* #FBFBF9 Warm Linen Paper */
+    --foreground: 140 6% 10%;          /* #191C1A Deep Forest Obsidian */
+    
+    --card: 0 0% 100%;                 /* #FFFFFF Pure Crisp White */
+    --card-foreground: 140 6% 10%;
+    
+    --popover: 0 0% 100%;
+    --popover-foreground: 140 6% 10%;
+    
+    --primary: 147 24% 21%;            /* #294233 Deep Alpine Pine */
+    --primary-foreground: 45 20% 98%;
+    
+    --secondary: 48 16% 94%;           /* #F3F2EC Muted Warm Clay */
+    --secondary-foreground: 140 6% 16%;
+    
+    --muted: 48 12% 91%;               /* #ECEAE2 Light Bone */
+    --muted-foreground: 120 4% 45%;    /* #6F756F Smoked Sage */
+    
+    --accent: 142 22% 92%;             /* #E5EEE8 Sage Wash */
+    --accent-foreground: 147 24% 18%;
+    
+    --destructive: 0 72% 51%;          /* Ruby Crimson */
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 50 10% 89%;              /* #E7E6DF Soft Parchment */
+    --input: 50 10% 88%;
+    --ring: 147 24% 21%;
+    
+    --radius: 0.65rem;
+
+    /* Priority Tones */
+    --priority-urgent: 0 78% 54%;
+    --priority-urgent-bg: 0 85% 97%;
+    --priority-urgent-border: 0 72% 88%;
+    
+    --priority-high: 25 90% 50%;
+    --priority-high-bg: 30 100% 96%;
+    --priority-high-border: 28 85% 85%;
+    
+    --priority-medium: 217 80% 52%;
+    --priority-medium-bg: 215 100% 97%;
+    --priority-medium-border: 215 80% 88%;
+    
+    --priority-low: 142 60% 36%;
+    --priority-low-bg: 140 70% 96%;
+    --priority-low-border: 140 50% 85%;
+  }
+
+  .dark {
+    /* Obsidian & Evergreen */
+    --background: 140 12% 7%;          /* #111412 Deep Charcoal Pine */
+    --foreground: 100 12% 96%;         /* #F5F7F4 Alabaster Linen */
+    
+    --card: 140 9% 10%;                /* #181C19 Obsidian Hearth */
+    --card-foreground: 100 12% 96%;
+    
+    --popover: 140 9% 10%;
+    --popover-foreground: 100 12% 96%;
+    
+    --primary: 141 28% 62%;            /* #87B798 Luminous Sage Pine */
+    --primary-foreground: 140 12% 7%;
+    
+    --secondary: 140 7% 15%;           /* #222723 Dark Botanical Stone */
+    --secondary-foreground: 100 12% 92%;
+    
+    --muted: 140 6% 18%;               /* #2A302B Elevated Muted Hearth */
+    --muted-foreground: 120 5% 66%;    /* #A4ACA4 Mist Grey */
+    
+    --accent: 141 21% 15%;             /* #1B2920 Pine Hearth */
+    --accent-foreground: 141 28% 70%;
+    
+    --destructive: 0 65% 58%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 140 7% 17%;              /* #29302B Subtle Smoked Border */
+    --input: 140 7% 17%;
+    --ring: 141 28% 62%;
+
+    /* Dark Priority Tones */
+    --priority-urgent: 0 85% 68%;
+    --priority-urgent-bg: 0 50% 14%;
+    --priority-urgent-border: 0 60% 25%;
+    
+    --priority-high: 28 90% 64%;
+    --priority-high-bg: 24 55% 15%;
+    --priority-high-border: 24 65% 26%;
+    
+    --priority-medium: 213 90% 70%;
+    --priority-medium-bg: 215 50% 16%;
+    --priority-medium-border: 215 60% 28%;
+    
+    --priority-low: 142 55% 60%;
+    --priority-low-bg: 142 45% 14%;
+    --priority-low-border: 142 50% 24%;
+  }
+}
+
+body {
+  background-color: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Custom scrollbar for modern editorial density */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: hsl(var(--border));
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--muted-foreground) / 0.4);
+}
+
+/* Tabular figures for calendar alignment */
+.tabular-numbers {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Smooth kinetic tap feedback */
+.press-scale {
+  transition: transform 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.press-scale:active {
+  transform: scale(0.97);
+}
