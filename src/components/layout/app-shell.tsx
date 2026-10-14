@@ -5,6 +5,8 @@ import { usePlanoraStore } from "@/store/use-planora-store";
 import { Sidebar } from "./sidebar";
 import { Header } from "./header";
 import { MobileNav } from "./mobile-nav";
+import { MobileFab } from "../tasks/mobile-fab";
+import { Toast } from "../ui/toast";
 import { MyDayView } from "../my-day/my-day-view";
 import { TaskListView } from "../tasks/task-list-view";
 import { MonthCalendarView } from "../calendar/month-calendar-view";
@@ -41,7 +43,6 @@ export const AppShell: React.FC = () => {
   // Global Keyboard Shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't intercept when user is typing in inputs or textareas
       const target = e.target as HTMLElement;
       if (
         target.tagName === "INPUT" ||
@@ -93,18 +94,24 @@ export const AppShell: React.FC = () => {
       {/* Google Auth Modal (when logged out) */}
       {!isAuthenticated && <GoogleAuthModal />}
 
-      {/* Persistent Sidebar */}
+      {/* Persistent Sidebar (Desktop) */}
       <Sidebar />
 
       {/* Main Workspace Frame */}
-      <div className="flex flex-1 flex-col overflow-hidden">
+      <div className="flex flex-1 flex-col overflow-hidden min-w-0">
         <Header />
 
-        {/* View Content Canvas */}
-        <main className="flex-1 overflow-y-auto pb-20 lg:pb-8">
+        {/* View Content Canvas with Safe Bottom Padding for Mobile Nav */}
+        <main className="flex-1 overflow-y-auto pb-24 lg:pb-8">
           {renderView()}
         </main>
       </div>
+
+      {/* Mobile Floating Action Button */}
+      <MobileFab />
+
+      {/* Global Undo Toast */}
+      <Toast />
 
       {/* Task Details Sheet */}
       <TaskDetailSheet />
@@ -115,7 +122,7 @@ export const AppShell: React.FC = () => {
       <NotificationCenter />
       <SettingsModal />
 
-      {/* Mobile Bottom Navigation */}
+      {/* Mobile Bottom Navigation (5 tabs) */}
       <MobileNav />
     </div>
   );

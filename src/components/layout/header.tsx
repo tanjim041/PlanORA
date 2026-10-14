@@ -9,12 +9,8 @@ import {
   Bell, 
   Sun, 
   Moon, 
-  Menu, 
-  RefreshCw, 
-  Command, 
   LogOut, 
-  Settings as SettingsIcon,
-  CheckCircle2
+  Settings as SettingsIcon
 } from "lucide-react";
 
 export const Header: React.FC = () => {
@@ -30,9 +26,8 @@ export const Header: React.FC = () => {
     userName,
     userEmail,
     userAvatar,
-    setAuthenticated,
-    isMobileNavOpen,
-    setMobileNavOpen,
+    isDemo,
+    signOut,
   } = usePlanoraStore();
 
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -42,38 +37,38 @@ export const Header: React.FC = () => {
 
   return (
     <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-neutral-200/80 bg-white/90 px-4 backdrop-blur-md dark:border-neutral-800 dark:bg-neutral-950/90 md:px-8">
-      {/* Left: Mobile Menu + Date heading */}
-      <div className="flex items-center gap-3">
-        {/* Mobile Hamburger */}
-        <button
-          type="button"
-          onClick={() => setMobileNavOpen(!isMobileNavOpen)}
-          className="rounded-lg p-1.5 text-neutral-600 hover:bg-neutral-100 lg:hidden dark:text-neutral-400 dark:hover:bg-neutral-800"
-          aria-label="Toggle navigation"
-        >
-          <Menu className="h-5 w-5" />
-        </button>
-
-        <div className="hidden sm:block">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
-            Current Workspace
+      {/* Left: Mobile Brand & Date */}
+      <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900">
+            <span className="text-xs font-bold font-serif">P</span>
           </div>
-          <div className="text-sm font-bold text-neutral-900 dark:text-neutral-100">
-            {todayFormatted}
+          <div>
+            <div className="text-[11px] font-bold text-neutral-900 dark:text-neutral-100 sm:hidden">
+              Planora
+            </div>
+            <div className="hidden sm:block">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
+                Workspace
+              </div>
+              <div className="text-xs font-bold text-neutral-900 dark:text-neutral-100">
+                {todayFormatted}
+              </div>
+            </div>
           </div>
         </div>
       </div>
 
       {/* Center: Command Search Bar */}
-      <div className="flex-1 max-w-md mx-4">
+      <div className="flex-1 max-w-xs sm:max-w-sm md:max-w-md mx-2 sm:mx-4">
         <button
           type="button"
           onClick={() => setCommandPaletteOpen(true)}
-          className="flex w-full items-center justify-between rounded-xl border border-neutral-200/90 bg-neutral-50/70 px-3.5 py-1.5 text-xs text-neutral-400 hover:border-neutral-300 hover:bg-neutral-100/60 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-500 dark:hover:border-neutral-700 transition-all"
+          className="flex w-full items-center justify-between rounded-xl border border-neutral-200/90 bg-neutral-50/70 px-2.5 sm:px-3.5 py-1.5 text-xs text-neutral-400 hover:border-neutral-300 hover:bg-neutral-100/60 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-500 dark:hover:border-neutral-700 transition-all touch-target"
         >
-          <div className="flex items-center gap-2">
-            <Search className="h-3.5 w-3.5 text-neutral-400" />
-            <span className="truncate">Search tasks, dates, tags...</span>
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <Search className="h-3.5 w-3.5 text-neutral-400 shrink-0" />
+            <span className="truncate text-[11px] sm:text-xs">Search...</span>
           </div>
           <kbd className="hidden sm:inline-flex items-center gap-0.5 rounded border border-neutral-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-neutral-500 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-400">
             ⌘K
@@ -127,24 +122,40 @@ export const Header: React.FC = () => {
           <button
             type="button"
             onClick={() => setIsProfileOpen(!isProfileOpen)}
-            className="flex items-center gap-2 rounded-full ring-2 ring-neutral-200/80 transition-all hover:ring-neutral-400 dark:ring-neutral-700"
+            className="flex items-center gap-2 rounded-full ring-2 ring-neutral-200/80 transition-all hover:ring-neutral-400 dark:ring-neutral-700 cursor-pointer"
+            aria-label="Open profile menu"
           >
-            <img
-              src={userAvatar}
-              alt={userName}
-              className="h-8 w-8 rounded-full object-cover"
-            />
+            {userAvatar ? (
+              <img
+                src={userAvatar}
+                alt={userName || "User Avatar"}
+                className="h-8 w-8 rounded-full object-cover"
+              />
+            ) : (
+              <div className="h-8 w-8 rounded-full bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900 flex items-center justify-center font-bold text-xs">
+                {userName ? userName.slice(0, 2).toUpperCase() : "PL"}
+              </div>
+            )}
           </button>
 
           {/* Profile Dropdown Menu */}
           {isProfileOpen && (
             <div className="absolute right-0 mt-2 w-56 rounded-2xl border border-neutral-200 bg-white p-2 shadow-xl dark:border-neutral-800 dark:bg-neutral-900 z-50">
               <div className="border-b border-neutral-100 px-3 py-2 dark:border-neutral-800">
-                <p className="text-xs font-bold text-neutral-900 dark:text-neutral-100">
-                  {userName}
-                </p>
-                <p className="text-[11px] text-neutral-400 truncate">
-                  {userEmail}
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-bold text-neutral-900 dark:text-neutral-100 truncate">
+                    {userName || "Planora User"}
+                  </p>
+                  <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full ${
+                    isDemo 
+                      ? "bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300"
+                      : "bg-blue-100 text-blue-800 dark:bg-blue-950/70 dark:text-blue-300"
+                  }`}>
+                    {isDemo ? "Demo" : "Google"}
+                  </span>
+                </div>
+                <p className="text-[11px] text-neutral-400 truncate mt-0.5">
+                  {userEmail || "No email"}
                 </p>
               </div>
 
@@ -155,22 +166,25 @@ export const Header: React.FC = () => {
                     setIsProfileOpen(false);
                     setSettingsModalOpen(true);
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-neutral-700 hover:bg-neutral-50 dark:text-neutral-300 dark:hover:bg-neutral-800"
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-neutral-700 hover:bg-neutral-50 dark:text-neutral-300 dark:hover:bg-neutral-800 cursor-pointer"
                 >
                   <SettingsIcon className="h-3.5 w-3.5" />
-                  <span>Preferences & Sync</span>
+                  <span>Preferences & Settings</span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={async () => {
                     setIsProfileOpen(false);
-                    setAuthenticated(false);
+                    await signOut();
+                    if (typeof window !== "undefined") {
+                      window.location.href = "/login";
+                    }
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30 cursor-pointer"
                 >
                   <LogOut className="h-3.5 w-3.5" />
-                  <span>Sign Out (Preview Auth)</span>
+                  <span>{isDemo ? "Exit Demo Session" : "Sign Out"}</span>
                 </button>
               </div>
             </div>

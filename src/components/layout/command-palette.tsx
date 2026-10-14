@@ -9,11 +9,8 @@ import {
   Inbox, 
   Calendar, 
   Plus, 
-  Star, 
-  CheckCircle2, 
   Moon, 
   X,
-  Clock,
   Columns2
 } from "lucide-react";
 
@@ -122,6 +119,9 @@ export const CommandPalette: React.FC = () => {
 
         {/* Modal Window */}
         <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Command Palette"
           initial={{ opacity: 0, scale: 0.95, y: -10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: -10 }}
@@ -136,12 +136,14 @@ export const CommandPalette: React.FC = () => {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Type a command or search tasks..."
+              aria-label="Search tasks and commands"
               autoFocus
               className="flex-1 bg-transparent text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none dark:text-neutral-100 font-medium"
             />
             <button
               type="button"
               onClick={() => setCommandPaletteOpen(false)}
+              aria-label="Close command palette"
               className="text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200"
             >
               <X className="h-4 w-4" />

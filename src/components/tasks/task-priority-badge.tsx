@@ -2,6 +2,8 @@ import React from "react";
 import { PriorityLevel } from "@/types/task";
 import { AlertCircle, Flame, ArrowUpRight, ArrowDown } from "lucide-react";
 
+import { PRIORITY_CONFIG, PriorityMeta } from "@/domain/priority-config";
+
 interface PriorityBadgeProps {
   priority: PriorityLevel;
   showLabel?: boolean;
@@ -9,54 +11,23 @@ interface PriorityBadgeProps {
   size?: "sm" | "md";
 }
 
+const PRIORITY_ICONS: Record<PriorityLevel, React.ComponentType<{ className?: string }>> = {
+  urgent: Flame,
+  high: AlertCircle,
+  medium: ArrowUpRight,
+  low: ArrowDown,
+};
+
 export const priorityConfig: Record<
   PriorityLevel,
-  {
-    label: string;
+  PriorityMeta & {
     icon: React.ComponentType<{ className?: string }>;
-    textColor: string;
-    bgLight: string;
-    bgDark: string;
-    borderColor: string;
-    dotColor: string;
   }
 > = {
-  urgent: {
-    label: "Urgent",
-    icon: Flame,
-    textColor: "text-red-700 dark:text-red-300",
-    bgLight: "bg-red-50",
-    bgDark: "dark:bg-red-950/40",
-    borderColor: "border-red-200 dark:border-red-900/60",
-    dotColor: "bg-red-600 dark:bg-red-400",
-  },
-  high: {
-    label: "High",
-    icon: AlertCircle,
-    textColor: "text-amber-700 dark:text-amber-300",
-    bgLight: "bg-amber-50",
-    bgDark: "dark:bg-amber-950/40",
-    borderColor: "border-amber-200 dark:border-amber-900/60",
-    dotColor: "bg-amber-600 dark:bg-amber-400",
-  },
-  medium: {
-    label: "Medium",
-    icon: ArrowUpRight,
-    textColor: "text-blue-700 dark:text-blue-300",
-    bgLight: "bg-blue-50",
-    bgDark: "dark:bg-blue-950/40",
-    borderColor: "border-blue-200 dark:border-blue-900/60",
-    dotColor: "bg-blue-600 dark:bg-blue-400",
-  },
-  low: {
-    label: "Low",
-    icon: ArrowDown,
-    textColor: "text-emerald-700 dark:text-emerald-300",
-    bgLight: "bg-emerald-50",
-    bgDark: "dark:bg-emerald-950/40",
-    borderColor: "border-emerald-200 dark:border-emerald-900/60",
-    dotColor: "bg-emerald-600 dark:bg-emerald-400",
-  },
+  urgent: { ...PRIORITY_CONFIG.urgent, icon: PRIORITY_ICONS.urgent },
+  high: { ...PRIORITY_CONFIG.high, icon: PRIORITY_ICONS.high },
+  medium: { ...PRIORITY_CONFIG.medium, icon: PRIORITY_ICONS.medium },
+  low: { ...PRIORITY_CONFIG.low, icon: PRIORITY_ICONS.low },
 };
 
 export const TaskPriorityBadge: React.FC<PriorityBadgeProps> = ({

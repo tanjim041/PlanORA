@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="planoraGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#141715" />
+      <stop offset="100%" stop-color="#243329" />
+    </linearGradient>
+    <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#A5C3A8" />
+      <stop offset="100%" stop-color="#536B5B" />
+    </linearGradient>
+    <filter id="subtleShadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#000" flood-opacity="0.3" />
+    </filter>
+  </defs>
+
+  <!-- Background Squircle (iOS / Modern PWA) -->
+  <rect width="512" height="512" rx="128" fill="url(#planoraGrad)" />
+
+  <!-- Inner Subtle Ring -->
+  <circle cx="256" cy="256" r="184" fill="none" stroke="#35463A" stroke-width="2" stroke-dasharray="6 8" opacity="0.6" />
+
+  <!-- Kinetic Leaf / Compass Geometry -->
+  <g filter="url(#subtleShadow)">
+    <!-- Central Kinetic Star / Sparkle Leaf -->
+    <path d="M256 96 C256 184 328 256 416 256 C328 256 256 328 256 416 C256 328 184 256 96 256 C184 256 256 184 256 96 Z" 
+          fill="url(#accentGrad)" />
+    
+    <!-- Inner Core Diamond -->
+    <circle cx="256" cy="256" r="28" fill="#F3F5F0" />
+    <circle cx="256" cy="256" r="12" fill="#202320" />
+  </g>
+</svg>

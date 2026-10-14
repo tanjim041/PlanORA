@@ -2,6 +2,8 @@
 
 import React, { useState } from "react";
 import { usePlanoraStore } from "@/store/use-planora-store";
+import { usePathname, useRouter } from "next/navigation";
+import Link from "next/link";
 import { 
   Sun, 
   Inbox, 
@@ -14,11 +16,8 @@ import {
   Plus, 
   Settings, 
   Moon, 
-  RefreshCw, 
-  Folder,
   Layers,
-  Sparkles,
-  ChevronRight
+  Sparkles
 } from "lucide-react";
 
 export const Sidebar: React.FC = () => {
@@ -29,11 +28,14 @@ export const Sidebar: React.FC = () => {
     customLists,
     addCustomList,
     setSettingsModalOpen,
-    preferences,
     toggleTheme,
     isMobileNavOpen,
     setMobileNavOpen,
+    isDemo,
   } = usePlanoraStore();
+
+  const pathname = usePathname();
+  const router = useRouter();
 
   const [isAddingList, setIsAddingList] = useState(false);
   const [newListName, setNewListName] = useState("");
@@ -41,11 +43,12 @@ export const Sidebar: React.FC = () => {
 
   const todayStr = new Date().toISOString().split("T")[0];
 
-  // Counts
+  // Actual mock counts
   const myDayCount = tasks.filter((t) => (t.inMyDay || t.dueDate === todayStr) && !t.completed).length;
+  const allCount = tasks.filter((t) => !t.completed).length;
   const inboxCount = tasks.filter((t) => t.listId === "inbox" && !t.completed).length;
   const upcomingCount = tasks.filter((t) => !!t.dueDate && t.dueDate > todayStr && !t.completed).length;
-  const importantCount = tasks.filter((t) => (t.isImportant || t.priority === "urgent") && !t.completed).length;
+  const importantCount = tasks.filter((t) => (t.isImportant || t.priority === "urgent" || t.priority === "high") && !t.completed).length;
   const completedCount = tasks.filter((t) => t.completed).length;
 
   const handleCreateList = (e: React.FormEvent) => {
@@ -57,18 +60,19 @@ export const Sidebar: React.FC = () => {
   };
 
   const navItems = [
-    { id: "my-day", label: "My Day", icon: Sun, count: myDayCount, color: "text-amber-500" },
-    { id: "inbox", label: "Inbox", icon: Inbox, count: inboxCount, color: "text-blue-500" },
-    { id: "upcoming", label: "Upcoming", icon: CalendarDays, count: upcomingCount, color: "text-indigo-500" },
-    { id: "important", label: "Important", icon: Star, count: importantCount, color: "text-rose-500" },
-    { id: "completed", label: "Completed", icon: CheckCircle2, count: completedCount, color: "text-emerald-500" },
+    { id: "my-day", href: "/my-day", label: "My Day", icon: Sun, count: myDayCount, color: "text-amber-500" },
+    { id: "all", href: "/tasks", label: "All Tasks", icon: Layers, count: allCount, color: "text-purple-500" },
+    { id: "inbox", href: "/tasks/inbox", label: "Inbox", icon: Inbox, count: inboxCount, color: "text-blue-500" },
+    { id: "upcoming", href: "/tasks/upcoming", label: "Upcoming", icon: CalendarDays, count: upcomingCount, color: "text-indigo-500" },
+    { id: "important", href: "/tasks/important", label: "Important", icon: Star, count: importantCount, color: "text-rose-500" },
+    { id: "completed", href: "/tasks/completed", label: "Completed", icon: CheckCircle2, count: completedCount, color: "text-emerald-500" },
   ];
 
   const calendarViews = [
-    { id: "calendar-month", label: "Month Calendar", icon: Calendar },
-    { id: "calendar-week", label: "Week Schedule", icon: Layers },
-    { id: "calendar-day", label: "Day Agenda", icon: Clock },
-    { id: "split", label: "Split View", icon: Columns2 },
+    { id: "calendar-month", href: "/calendar?view=month", label: "Month Calendar", icon: Calendar },
+    { id: "calendar-week", href: "/calendar?view=week", label: "Week Schedule", icon: Layers },
+    { id: "calendar-day", href: "/calendar?view=day", label: "Day Agenda", icon: Clock },
+    { id: "split", href: "/calendar?view=split", label: "Split View", icon: Columns2 },
   ];
 
   const listColors = ["#3B82F6", "#8B5CF6", "#10B981", "#F59E0B", "#EF4444", "#EC4899"];
@@ -81,8 +85,10 @@ export const Sidebar: React.FC = () => {
     >
       {/* Brand Identity */}
       <div className="flex h-16 items-center justify-between border-b border-neutral-200/80 px-5 dark:border-neutral-800">
-        <div className="flex items-center gap-2.5">
-          {/* Kinetic Emblem */}
+        <Link 
+          href="/my-day"
+          className="flex items-center gap-2.5 focus:outline-none focus:ring-2 focus:ring-emerald-500 rounded-xl"
+        >
           <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-neutral-900 text-white shadow-sm dark:bg-neutral-100 dark:text-neutral-900">
             <Sparkles className="h-4 w-4" />
           </div>
@@ -91,15 +97,15 @@ export const Sidebar: React.FC = () => {
               <span className="text-base font-bold tracking-tight text-neutral-900 dark:text-neutral-50 font-sans">
                 PLANORA
               </span>
-              <span className="rounded-full bg-emerald-100 px-1.5 py-0.2 text-[9px] font-bold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
-                PRO
+              <span className="rounded-full bg-amber-100 px-1.5 py-0.2 text-[9px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                DEMO
               </span>
             </div>
             <p className="text-[10px] text-neutral-400 font-medium tracking-wide">
-              Editorial Kinetic Minimalism
+              Editorial Kinetic Workspace
             </p>
           </div>
-        </div>
+        </Link>
       </div>
 
       {/* Navigation Scroll Area */}
@@ -112,11 +118,11 @@ export const Sidebar: React.FC = () => {
           <nav className="space-y-0.5">
             {navItems.map((item) => {
               const Icon = item.icon;
-              const isActive = activeView === item.id;
+              const isActive = pathname === item.href || (item.id === "my-day" && pathname === "/");
               return (
-                <button
+                <Link
                   key={item.id}
-                  type="button"
+                  href={item.href}
                   onClick={() => {
                     setActiveView(item.id);
                     setMobileNavOpen(false);
@@ -146,7 +152,7 @@ export const Sidebar: React.FC = () => {
                       {item.count}
                     </span>
                   )}
-                </button>
+                </Link>
               );
             })}
           </nav>
@@ -160,7 +166,7 @@ export const Sidebar: React.FC = () => {
           <nav className="space-y-0.5">
             {calendarViews.map((item) => {
               const Icon = item.icon;
-              const isActive = activeView === item.id;
+              const isActive = pathname === "/calendar" && activeView === item.id;
               return (
                 <button
                   key={item.id}
@@ -168,6 +174,7 @@ export const Sidebar: React.FC = () => {
                   onClick={() => {
                     setActiveView(item.id);
                     setMobileNavOpen(false);
+                    router.push("/calendar");
                   }}
                   className={`group flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition-all ${
                     isActive
@@ -247,12 +254,12 @@ export const Sidebar: React.FC = () => {
 
           <nav className="mt-1 space-y-0.5">
             {customLists.map((list) => {
-              const isActive = activeView === list.id;
+              const isActive = pathname === `/lists/${list.id}`;
               const listCount = tasks.filter((t) => t.listId === list.id && !t.completed).length;
               return (
-                <button
+                <Link
                   key={list.id}
-                  type="button"
+                  href={`/lists/${list.id}`}
                   onClick={() => {
                     setActiveView(list.id);
                     setMobileNavOpen(false);
@@ -275,7 +282,7 @@ export const Sidebar: React.FC = () => {
                       {listCount}
                     </span>
                   )}
-                </button>
+                </Link>
               );
             })}
           </nav>
@@ -284,23 +291,21 @@ export const Sidebar: React.FC = () => {
 
       {/* Bottom Footer Section */}
       <div className="border-t border-neutral-200/80 p-3 space-y-2 dark:border-neutral-800">
-        {/* Google Calendar Sync Indicator */}
         <div className="flex items-center justify-between rounded-xl border border-neutral-200/70 bg-neutral-50/70 px-3 py-2 text-xs dark:border-neutral-800 dark:bg-neutral-900/60">
           <div className="flex items-center gap-2">
             <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+              <span className={`animate-ping absolute inline-flex h-full w-full rounded-full ${isDemo ? "bg-amber-400" : "bg-emerald-400"} opacity-75`} />
+              <span className={`relative inline-flex rounded-full h-2 w-2 ${isDemo ? "bg-amber-500" : "bg-emerald-500"}`} />
             </span>
             <span className="text-[11px] font-medium text-neutral-600 dark:text-neutral-400">
-              Google Calendar
+              {isDemo ? "Local Demo Session" : "Cloud Workspace"}
             </span>
           </div>
-          <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-            Synced
+          <span className={`text-[10px] font-bold ${isDemo ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"}`}>
+            {isDemo ? "Demo" : "Sync Active"}
           </span>
         </div>
 
-        {/* Quick Settings & Theme Button */}
         <div className="flex items-center justify-between gap-1">
           <button
             type="button"

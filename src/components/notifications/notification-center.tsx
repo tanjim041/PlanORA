@@ -5,7 +5,6 @@ import { motion, AnimatePresence } from "framer-motion";
 import { usePlanoraStore } from "@/store/use-planora-store";
 import { 
   Bell, 
-  Check, 
   Clock, 
   AlertCircle, 
   Calendar, 
@@ -57,6 +56,9 @@ export const NotificationCenter: React.FC = () => {
 
         {/* Flyout Drawer */}
         <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Notification Center"
           initial={{ x: "100%" }}
           animate={{ x: 0 }}
           exit={{ x: "100%" }}

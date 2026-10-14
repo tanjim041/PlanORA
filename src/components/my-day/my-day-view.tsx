@@ -11,12 +11,12 @@ import {
   Sun, 
   Sparkles, 
   AlertTriangle, 
-  CheckCircle2, 
   ChevronDown, 
   ChevronRight,
-  ArrowRight,
-  CalendarCheck
+  ArrowRight
 } from "lucide-react";
+
+import { sortTasksRecommended, getTasksForDate } from "@/domain/task-selectors";
 
 export const MyDayView: React.FC = () => {
   const { tasks, updateTask, rescheduleTask } = usePlanoraStore();
@@ -25,20 +25,25 @@ export const MyDayView: React.FC = () => {
   const todayStr = getTodayDateString();
   const todayFormatted = format(new Date(), "EEEE, MMMM d");
 
-  // Tasks in My Day or due today
-  const myDayTasks = tasks.filter(
-    (t) => (t.inMyDay || t.dueDate === todayStr) && !t.completed
-  );
+  // Tasks scheduled for today (including recurring occurrences) or explicitly in My Day
+  const todayDateTasks = getTasksForDate(tasks, todayStr);
+  const rawMyDayTasks = [
+    ...todayDateTasks.filter((t) => !t.completed),
+    ...tasks.filter((t) => t.inMyDay && !t.isRecurring && t.dueDate !== todayStr && !t.completed),
+  ];
+  const myDayTasks = sortTasksRecommended(rawMyDayTasks);
 
   // Overdue tasks that are not yet marked in My Day
-  const overdueTasks = tasks.filter(
+  const rawOverdueTasks = tasks.filter(
     (t) => !t.completed && isDateOverdue(t.dueDate) && !t.inMyDay
   );
+  const overdueTasks = sortTasksRecommended(rawOverdueTasks);
 
-  // Completed tasks for today
-  const completedTodayTasks = tasks.filter(
-    (t) => t.completed && (t.inMyDay || t.dueDate === todayStr || t.completedAt?.startsWith(todayStr))
-  );
+  // Completed tasks for today (including independently completed occurrences)
+  const completedTodayTasks = [
+    ...todayDateTasks.filter((t) => t.completed),
+    ...tasks.filter((t) => !t.isRecurring && t.completed && (t.inMyDay || t.completedAt?.startsWith(todayStr))),
+  ];
 
   const totalTodayCount = myDayTasks.length + completedTodayTasks.length;
   const progressPercent =
@@ -69,7 +74,7 @@ export const MyDayView: React.FC = () => {
           </div>
 
           <p className="text-xs md:text-sm text-neutral-500 dark:text-neutral-400 italic">
-            "Clarity precedes mastery. Focus on what moves the needle."
+            &ldquo;Clarity precedes mastery. Focus on what moves the needle.&rdquo;
           </p>
         </div>
 
@@ -147,7 +152,7 @@ export const MyDayView: React.FC = () => {
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-            Today's Plan ({myDayTasks.length})
+            Today&apos;s Plan ({myDayTasks.length})
           </h2>
         </div>
 

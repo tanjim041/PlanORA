@@ -24,3 +24,16 @@ yarn-error.log*
 .DS_Store
 Thumbs.db
 *.pem
+*.tsbuildinfo
+
+# Internal prompt specifications, working docs & scratch scripts
+*PROMPT*.md
+DESIGN_SYSTEM.md
+docs/
+scripts/
+supabase/.temp/
+.temp/
+
+
+
+
