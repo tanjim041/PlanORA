@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createPlanoraServerClient } from "@/services/supabase/supabase-server-client";
 import { createPlanoraAdminClient } from "@/services/supabase/supabase-admin-client";
+import { withCalendarSyncLease } from "@/services/calendar/calendar-sync-lease";
 
 export async function POST(request: NextRequest) {
   const origin = request.headers.get("origin");
@@ -24,21 +25,20 @@ export async function POST(request: NextRequest) {
     }
     const { enabled } = body;
 
-    const admin = createPlanoraAdminClient();
-    const { data: updated, error: updateErr } = await admin
-      .from("google_calendar_connections")
-      .update({
-        two_way_enabled: enabled,
-        ...(enabled ? { next_sync_token: null } : {}),
-        updated_at: new Date().toISOString(),
-      })
-      .eq("user_id", user.id)
-      .select("two_way_enabled")
-      .single();
-
-    if (updateErr) {
-      throw updateErr;
-    }
+    const updated = await withCalendarSyncLease(user.id, async () => {
+      const { data, error: updateErr } = await createPlanoraAdminClient()
+        .from("google_calendar_connections")
+        .update({
+          two_way_enabled: enabled,
+          ...(enabled ? { next_sync_token: null, sync_page_token: null, sync_page_base_token: null } : {}),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("user_id", user.id)
+        .select("two_way_enabled")
+        .single();
+      if (updateErr || !data) throw new Error("Unable to save synchronization preference.");
+      return data;
+    });
 
     return NextResponse.json({ success: true, twoWayEnabled: updated.two_way_enabled });
   } catch {

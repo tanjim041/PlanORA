@@ -207,7 +207,7 @@ export class GoogleCalendarService {
         },
         { onConflict: "user_id" }
       )
-      .select("id, user_id, calendar_id, calendar_name, status, error_message, last_synced_at, two_way_enabled, next_sync_token, created_at, updated_at")
+      .select("id, user_id, calendar_id, calendar_name, calendar_selected, status, error_message, last_synced_at, two_way_enabled, next_sync_token, created_at, updated_at")
       .single();
 
     if (connError) {
@@ -300,7 +300,7 @@ export class GoogleCalendarService {
     const admin = createPlanoraAdminClient();
     const { data, error } = await admin
       .from("google_calendar_connections")
-      .select("id, user_id, calendar_id, calendar_name, status, error_message, last_synced_at, two_way_enabled, next_sync_token, created_at, updated_at")
+      .select("id, user_id, calendar_id, calendar_name, calendar_selected, status, error_message, last_synced_at, two_way_enabled, next_sync_token, created_at, updated_at")
       .eq("user_id", userId)
       .maybeSingle();
 
@@ -354,36 +354,66 @@ export class GoogleCalendarService {
    * Creates a dedicated secondary calendar in Google Calendar named "Planora Tasks".
    */
   async createDedicatedPlanoraCalendar(userId: string): Promise<{ id: string; name: string }> {
-    const token = await this.getValidAccessToken(userId);
-    const res = await calendarFetch("https://www.googleapis.com/calendar/v3/calendars", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        summary: "Planora Tasks",
-        description: "Scheduled tasks and agenda items synchronized with Planora.",
-        timeZone: "UTC",
-      }),
-    });
-
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error?.message || "Failed to create dedicated Planora calendar.");
-    }
-
     const admin = createPlanoraAdminClient();
-    await admin
-      .from("google_calendar_connections")
-      .update({
-        calendar_id: data.id,
-        calendar_name: data.summary || "Planora Tasks",
-        updated_at: new Date().toISOString(),
-      })
-      .eq("user_id", userId);
-
-    return { id: data.id, name: data.summary };
+    const [links, jobs, locks] = await Promise.all([
+      admin.from("google_calendar_event_links").select("id").eq("user_id", userId).neq("status", "deleted_remotely").limit(1),
+      admin.from("google_calendar_sync_jobs").select("id").eq("user_id", userId).eq("action", "delete").in("status", ["pending", "processing", "failed"]).limit(1),
+      admin.from("google_calendar_sync_locks").select("user_id").eq("user_id", userId).gt("lease_expires_at", new Date().toISOString()).limit(1),
+    ]);
+    for (const result of [links, jobs, locks]) checkCalendarDb(result.error, "check calendar selection safety");
+    if (links.data?.length || jobs.data?.length || locks.data?.length) {
+      throw new Error("Finish synchronization and resolve retained event links before changing calendars.");
+    }
+    const token = await this.getValidAccessToken(userId);
+    const name = "Planora Tasks";
+    const description = "Scheduled tasks and agenda items synchronized with Planora.";
+    // Recover a previously created dedicated calendar after a lost create response
+    // or failed local metadata save, instead of blindly creating another calendar.
+    const findExisting = async (): Promise<{ id: string; name: string } | undefined> => {
+      const matches: { id: string; name: string }[] = [];
+      let pageToken: string | undefined;
+      do {
+        const url = new URL("https://www.googleapis.com/calendar/v3/users/me/calendarList");
+        url.searchParams.set("maxResults", "250");
+        if (pageToken) url.searchParams.set("pageToken", pageToken);
+        const response = await calendarFetch(url.toString(), { headers: { Authorization: `Bearer ${token}` } });
+        if (!response.ok) throw new Error("Unable to check existing Planora calendars.");
+        const body = await response.json();
+        for (const item of body.items || []) {
+          if (item.accessRole === "owner" && item.summary === name && item.description === description && typeof item.id === "string") {
+            matches.push({ id: item.id, name });
+          }
+        }
+        pageToken = body.nextPageToken;
+      } while (pageToken);
+      if (matches.length > 1) throw new Error("Multiple Planora calendars exist. Select the intended calendar explicitly.");
+      return matches[0];
+    };
+    let calendar = await findExisting();
+    if (!calendar) {
+      try {
+        const response = await calendarFetch("https://www.googleapis.com/calendar/v3/calendars", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ summary: name, description, timeZone: "UTC" }),
+        });
+        if (!response.ok) throw new Error("Google did not confirm Calendar creation.");
+        const body = await response.json();
+        if (typeof body.id !== "string" || !body.id) throw new Error("Google returned an invalid calendar.");
+        calendar = { id: body.id, name };
+      } catch {
+        calendar = await findExisting();
+        if (!calendar) throw new Error("Calendar creation was not confirmed. Refresh the calendar list before trying again.");
+      }
+    }
+    // The RPC repeats the safety check while holding the connection lock. If a
+    // worker started during Google creation, leave the calendar for safe recovery.
+    const { data, error } = await admin.rpc("select_calendar_connection", {
+      p_user_id: userId, p_calendar_id: calendar.id, p_calendar_name: calendar.name,
+    });
+    checkCalendarDb(error, "select dedicated calendar");
+    if (!data) throw new Error("Dedicated calendar selection was not persisted.");
+    return calendar;
   }
 
   /**
@@ -540,10 +570,16 @@ export class GoogleCalendarService {
       const { data, error } = await admin.from("google_calendar_event_links").select("calendar_id, google_event_id").eq("user_id", userId);
       checkCalendarDb(error, "load events for removal");
       for (const link of data || []) await this.deleteRemoteEventDirectly(link.calendar_id, link.google_event_id, userId);
+      const { error: jobsError } = await admin.from("google_calendar_sync_jobs").update({
+        status: "completed", lease_token: null, lease_expires_at: null, last_error: null,
+      }).eq("user_id", userId);
+      checkCalendarDb(jobsError, "finish purged event jobs");
     }
-    await admin.from("google_calendar_event_links").delete().eq("user_id", userId);
-    await admin.from("google_calendar_sync_jobs").delete().eq("user_id", userId);
-    await admin.from("google_calendar_connections").delete().eq("user_id", userId);
+    // Keep event identities and queued deletions for an eventual reconnection.
+    const { error: statusError } = await admin.from("google_calendar_connections").update({
+      status: "disconnected", error_message: null,
+    }).eq("user_id", userId);
+    checkCalendarDb(statusError, "stop synchronization");
     for (const table of ["google_calendar_credentials", "google_calendar_oauth_states"]) {
       const { error: cleanupError } = await admin.from(table).delete().eq("user_id", userId);
       checkCalendarDb(cleanupError, "remove authorization");
@@ -557,6 +593,7 @@ export class GoogleCalendarService {
       userId: String(row.user_id),
       calendarId: String(row.calendar_id || "primary"),
       calendarName: String(row.calendar_name || "Primary Calendar"),
+      calendarSelected: row.calendar_selected === true,
       status: (row.status as GoogleCalendarConnection["status"]) || "disconnected",
       errorMessage: row.error_message ? String(row.error_message) : undefined,
       lastSyncedAt: row.last_synced_at ? String(row.last_synced_at) : undefined,

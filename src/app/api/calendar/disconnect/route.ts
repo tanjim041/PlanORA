@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createPlanoraServerClient } from "@/services/supabase/supabase-server-client";
 import { googleCalendarService } from "@/services/calendar/google-calendar-service";
+import { withCalendarSyncLease } from "@/services/calendar/calendar-sync-lease";
 
 export async function POST(request: NextRequest) {
   const origin = request.headers.get("origin");
@@ -24,7 +25,7 @@ export async function POST(request: NextRequest) {
     }
     const { purgeRemoteEvents } = body;
 
-    const result = await googleCalendarService.disconnect(user.id, purgeRemoteEvents === true);
+    const result = await withCalendarSyncLease(user.id, () => googleCalendarService.disconnect(user.id, purgeRemoteEvents === true));
     if (!result.success) return NextResponse.json({ error: "Calendar disconnect did not finish. Retry before removing credentials." }, { status: 409 });
 
     return NextResponse.json({ success: true, message: "Google Calendar disconnected." });

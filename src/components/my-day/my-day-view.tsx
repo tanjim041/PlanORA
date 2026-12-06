@@ -27,9 +27,10 @@ export const MyDayView: React.FC = () => {
 
   // Tasks scheduled for today (including recurring occurrences) or explicitly in My Day
   const todayDateTasks = getTasksForDate(tasks, todayStr);
+  const todayDateTaskIds = new Set(todayDateTasks.map((t) => t.id));
   const rawMyDayTasks = [
     ...todayDateTasks.filter((t) => !t.completed),
-    ...tasks.filter((t) => t.inMyDay && !t.isRecurring && t.dueDate !== todayStr && !t.completed),
+    ...tasks.filter((t) => !todayDateTaskIds.has(t.id) && t.inMyDay && !t.isRecurring && !t.completed),
   ];
   const myDayTasks = sortTasksRecommended(rawMyDayTasks);
 
@@ -42,7 +43,13 @@ export const MyDayView: React.FC = () => {
   // Completed tasks for today (including independently completed occurrences)
   const completedTodayTasks = [
     ...todayDateTasks.filter((t) => t.completed),
-    ...tasks.filter((t) => !t.isRecurring && t.completed && (t.inMyDay || t.completedAt?.startsWith(todayStr))),
+    ...tasks.filter(
+      (t) =>
+        !todayDateTaskIds.has(t.id) &&
+        !t.isRecurring &&
+        t.completed &&
+        (t.inMyDay || t.completedAt?.startsWith(todayStr))
+    ),
   ];
 
   const totalTodayCount = myDayTasks.length + completedTodayTasks.length;

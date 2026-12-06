@@ -177,6 +177,7 @@ export interface TaskFilterOptions {
 export type CalendarSyncStatus = 'connected' | 'syncing' | 'needs_attention' | 'disconnected';
 
 export interface GoogleCalendarConnection {
+  calendarSelected?: boolean;
   id: string;
   userId: string;
   calendarId: string;

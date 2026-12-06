@@ -67,6 +67,7 @@ export class SyncQueueService {
     const { data: connections, error } = await createPlanoraAdminClient()
       .from("google_calendar_connections")
       .select("user_id")
+      .eq("calendar_selected", true)
       .in("status", ["connected", "needs_attention", "syncing"])
       .order("last_sync_attempt_at", { ascending: true, nullsFirst: true })
       .limit(MAX_USERS_PER_SWEEP);
@@ -99,7 +100,7 @@ export class SyncQueueService {
     let connected = false;
     try {
       const connection = await googleCalendarService.getConnection(userId);
-      if (!connection || connection.status === "disconnected") return { ...result, skipped: 1 };
+      if (!connection || connection.status === "disconnected" || connection.calendarSelected === false) return { ...result, skipped: 1 };
       connected = true;
 
       // If inbound fails, do not push stale local values over unknown remote state.
@@ -157,7 +158,10 @@ export class SyncQueueService {
           const { count: pendingCount, error: pendingError } = await admin.from("google_calendar_sync_jobs")
             .select("id", { count: "exact", head: true }).eq("user_id", userId).in("status", ["pending", "processing"]);
           if (pendingError) throw new Error("Could not check pending Calendar synchronization jobs.");
-          const needsAttention = userFailed || result.failed > 0 || (failedCount ?? 0) > 0;
+          const { count: conflictCount, error: conflictError } = await admin.from("google_calendar_event_links")
+            .select("id", { count: "exact", head: true }).eq("user_id", userId).not("conflict_remote", "is", null);
+          if (conflictError) throw new Error("Could not check unresolved Calendar conflicts.");
+          const needsAttention = userFailed || result.failed > 0 || (failedCount ?? 0) > 0 || (conflictCount ?? 0) > 0;
           const { error: statusError } = await admin.from("google_calendar_connections")
             .update({
               last_sync_attempt_at: new Date().toISOString(),

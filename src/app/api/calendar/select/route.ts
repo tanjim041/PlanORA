@@ -43,6 +43,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, connection: {
       id: data.id, user_id: user.id, calendar_id: data.calendar_id,
       calendar_name: data.calendar_name, status: data.status,
+      calendarSelected: Boolean(data.calendar_selected),
       last_synced_at: data.last_synced_at, two_way_enabled: data.two_way_enabled,
       created_at: data.created_at, updated_at: data.updated_at,
     } });

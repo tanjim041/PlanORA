@@ -1,15 +1,21 @@
+import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { ReminderService } from "@/services/reminders/reminder-service";
 
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
 export async function POST(req: Request) {
   try {
-    // Optional secret check for cron jobs if CRON_SECRET is configured
     const cronSecret = process.env.CRON_SECRET;
-    if (cronSecret) {
-      const authHeader = req.headers.get("authorization");
-      if (authHeader !== `Bearer ${cronSecret}`) {
-        return NextResponse.json({ error: "Unauthorized worker invocation" }, { status: 401 });
-      }
+    if (!cronSecret || cronSecret.length < 32 || /\s/.test(cronSecret)) {
+      return NextResponse.json({ error: "Reminder scheduler is not configured." }, { status: 503 });
+    }
+    const actual = Buffer.from(req.headers.get("authorization") ?? "");
+    const expected = Buffer.from(`Bearer ${cronSecret}`);
+    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+      return NextResponse.json({ error: "Unauthorized worker invocation" }, { status: 401 });
     }
 
     const result = await ReminderService.processDueReminders();

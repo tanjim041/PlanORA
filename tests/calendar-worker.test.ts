@@ -15,7 +15,7 @@ const job = (changes: Partial<DbSyncJobRow> = {}): DbSyncJobRow => ({
 /** Database/network boundaries are fake; processQueue and executeJob remain real. */
 function databaseFixture(initialJobs: DbSyncJobRow[] = []) {
   const jobs = [...initialJobs];
-  const state = { readError: false, acknowledge: true, userLease: "user-lease" as string | null, failedCount: 0 };
+  const state = { readError: false, acknowledge: true, userLease: "user-lease" as string | null, failedCount: 0, conflictCount: 0 };
   const events: string[] = [];
   const updates: Array<Record<string, unknown>> = [];
   const rpc = vi.fn(async (name: string, params: Record<string, unknown>) => {
@@ -38,6 +38,7 @@ function databaseFixture(initialJobs: DbSyncJobRow[] = []) {
         data: { id: "task-1", user_id: "user-1", title: "Preserved task", priority: "high", due_date: "2026-10-15", recurrence: "none", subtasks: [] }, error: null,
       };
       if (table === "google_calendar_sync_jobs" && isCount) return { count: state.failedCount, data: null, error: null };
+      if (table === "google_calendar_event_links" && isCount) return { count: state.conflictCount, data: null, error: null };
       if (table === "google_calendar_connections") {
         if (update) updates.push(update);
         return { data: update ? null : [{ user_id: "user-1" }], error: null };
@@ -45,7 +46,7 @@ function databaseFixture(initialJobs: DbSyncJobRow[] = []) {
       return { data: null, error: null };
     };
     const query: Record<string, unknown> = {};
-    for (const method of ["eq", "neq", "in", "order", "limit"]) query[method] = vi.fn(() => query);
+    for (const method of ["eq", "neq", "in", "order", "limit", "not"]) query[method] = vi.fn(() => query);
     query.select = vi.fn((_columns: string, options?: { count?: string }) => { isCount = !!options?.count; return query; });
     query.update = vi.fn((value: Record<string, unknown>) => { update = value; return query; });
     query.maybeSingle = vi.fn(async () => resolve());
@@ -145,6 +146,22 @@ describe("Calendar worker executes actual queue implementation", () => {
   it("keeps exhausted dead-letter jobs visible as needs attention after an empty sweep", async () => {
     const db = databaseFixture();
     db.state.failedCount = 1;
+    await new SyncQueueService().processQueue("user-1");
+    expect(db.updates[0]).toMatchObject({ status: "needs_attention" });
+    expect(db.updates[0]).not.toHaveProperty("last_synced_at");
+  });
+
+  it("does not sync an account before the user selects a destination calendar", async () => {
+    const db = databaseFixture([job()]);
+    vi.mocked(googleCalendarService.getConnection).mockResolvedValue({ id: "c", userId: "user-1", calendarId: "primary", calendarName: "Primary", status: "connected", twoWayEnabled: true, calendarSelected: false });
+    expect(await new SyncQueueService().processQueue("user-1")).toMatchObject({ skipped: 1, processed: 0 });
+    expect(db.events).not.toContain("claim_calendar_sync_jobs");
+    expect(googleCalendarService.reconcileInboundFromGoogle).not.toHaveBeenCalled();
+  });
+
+  it("keeps unresolved conflicts visible even if no outbound job remains", async () => {
+    const db = databaseFixture();
+    db.state.conflictCount = 1;
     await new SyncQueueService().processQueue("user-1");
     expect(db.updates[0]).toMatchObject({ status: "needs_attention" });
     expect(db.updates[0]).not.toHaveProperty("last_synced_at");

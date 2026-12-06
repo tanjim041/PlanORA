@@ -1276,7 +1276,12 @@ export const usePlanoraStore = create<PlanoraStore>((set, get) => ({
 
   toggleTheme: () => {
     set((state) => {
-      const nextTheme: "light" | "dark" = state.preferences.theme === "dark" ? "light" : "dark";
+      const isCurrentlyDark =
+        state.preferences.theme === "dark" ||
+        (state.preferences.theme === "system" &&
+          typeof document !== "undefined" &&
+          document.documentElement.classList.contains("dark"));
+      const nextTheme: "light" | "dark" = isCurrentlyDark ? "light" : "dark";
       const updated = { ...state.preferences, theme: nextTheme };
       saveToStorage(STORAGE_KEY_PREFS, updated);
 

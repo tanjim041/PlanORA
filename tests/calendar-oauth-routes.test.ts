@@ -9,6 +9,7 @@ import { POST as disconnect } from "@/app/api/calendar/disconnect/route";
 import { googleCalendarService } from "@/services/calendar/google-calendar-service";
 import { createPlanoraServerClient } from "@/services/supabase/supabase-server-client";
 import { createPlanoraAdminClient } from "@/services/supabase/supabase-admin-client";
+import { createPlanoraAdminClient as createLeaseAdminClient } from "@/services/supabase/server";
 import { bindCalendarOAuthSession, CALENDAR_OAUTH_COOKIE } from "@/lib/calendar-oauth-session";
 
 vi.mock("@/services/calendar/google-calendar-service", () => ({ googleCalendarService: {
@@ -17,12 +18,14 @@ vi.mock("@/services/calendar/google-calendar-service", () => ({ googleCalendarSe
 } }));
 vi.mock("@/services/supabase/supabase-server-client", () => ({ createPlanoraServerClient: vi.fn() }));
 vi.mock("@/services/supabase/supabase-admin-client", () => ({ createPlanoraAdminClient: vi.fn() }));
+vi.mock("@/services/supabase/server", () => ({ createPlanoraAdminClient: vi.fn() }));
 
 const user = "user-one";
 const nonce = "a".repeat(64);
 const claims = { sub: user, session_id: "session-one" };
 const auth = { getUser: vi.fn(), getClaims: vi.fn() };
 const rpc = vi.fn();
+const dbChain = { from: vi.fn().mockReturnThis(), update: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(), single: vi.fn() };
 const callbackRequest = (query: string, cookie = true) => new NextRequest(`https://planora.example/api/calendar/callback?${query}`, {
   headers: cookie ? { cookie: `${CALENDAR_OAUTH_COOKIE}=${nonce}` } : {},
 });
@@ -35,7 +38,11 @@ beforeEach(() => {
   auth.getUser.mockResolvedValue({ data: { user: { id: user } }, error: null });
   auth.getClaims.mockResolvedValue({ data: { claims }, error: null });
   vi.mocked(createPlanoraServerClient).mockResolvedValue({ auth } as never);
-  vi.mocked(createPlanoraAdminClient).mockReturnValue({ rpc } as never);
+  for (const method of [dbChain.from, dbChain.update, dbChain.eq, dbChain.select]) method.mockReturnValue(dbChain);
+  dbChain.single.mockResolvedValue({ data: { two_way_enabled: true }, error: null });
+  vi.mocked(createPlanoraAdminClient).mockReturnValue({ rpc, from: dbChain.from } as never);
+  vi.mocked(createLeaseAdminClient).mockReturnValue({ rpc } as never);
+  rpc.mockImplementation(async (name: string) => ({ data: name === "acquire_calendar_sync_lock" ? "lease-token" : true, error: null }));
   vi.mocked(googleCalendarService.getAuthorizationUrl).mockResolvedValue("https://accounts.google.com/o/oauth2/v2/auth?state=state");
   vi.mocked(googleCalendarService.verifyAndConsumeOAuthState).mockResolvedValue({ redirectPath: "/settings" });
 });
@@ -107,9 +114,24 @@ describe("Calendar API credential allowlists and mutation guards", () => {
     expect((await disconnect(post("disconnect", {}, "https://attacker.example"))).status).toBe(403);
   });
   it("does not claim disconnect success when purge or cleanup failed", async () => {
-    vi.mocked(googleCalendarService.disconnect).mockResolvedValue({ success: false, error: "provider credential secret" });
+    vi.mocked(googleCalendarService.disconnect).mockResolvedValue({ success: false });
     const response = await disconnect(post("disconnect", { purgeRemoteEvents: true }));
     expect(response.status).toBe(409);
     expect(JSON.stringify(await response.json())).not.toContain("credential secret");
+    expect(rpc).toHaveBeenCalledWith("release_calendar_sync_lock", { p_user_id: user, p_lease_token: "lease-token" });
+  });
+  it("clears every incremental cursor under the worker lease when enabling two-way sync", async () => {
+    const response = await toggle(post("toggle-two-way", { enabled: true }));
+    expect(response.status).toBe(200);
+    expect(dbChain.update).toHaveBeenCalledWith(expect.objectContaining({ two_way_enabled: true, next_sync_token: null, sync_page_token: null, sync_page_base_token: null }));
+    expect(rpc).toHaveBeenCalledWith("acquire_calendar_sync_lock", { p_user_id: user, p_lease_seconds: 120 });
+    expect(rpc).toHaveBeenCalledWith("release_calendar_sync_lock", { p_user_id: user, p_lease_token: "lease-token" });
+  });
+  it("does not disconnect or change settings while a worker owns the lease", async () => {
+    rpc.mockResolvedValue({ data: null, error: null });
+    expect((await disconnect(post("disconnect", {}))).status).toBe(500);
+    expect(googleCalendarService.disconnect).not.toHaveBeenCalled();
+    expect((await toggle(post("toggle-two-way", { enabled: true }))).status).toBe(500);
+    expect(dbChain.update).not.toHaveBeenCalled();
   });
 });

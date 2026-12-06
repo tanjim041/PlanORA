@@ -74,17 +74,54 @@ alter table public.google_calendar_sync_jobs add constraint google_calendar_sync
   foreign key (task_id) references public.tasks(id) on delete set null;
 alter table public.google_calendar_event_links
   add column base_payload jsonb, add column base_task_updated_at timestamptz,
-  add column conflict_remote jsonb;
+  add column conflict_remote jsonb, add column source_task_id uuid, add column local_payload jsonb;
+-- Durable source identity is intentionally not a foreign key. It distinguishes an
+-- old remote event awaiting deletion from a restored task with the same local ID.
+update public.google_calendar_event_links set source_task_id=task_id where task_id is not null;
+update public.google_calendar_event_links l set source_task_id=(j.payload->>'taskId')::uuid
+  from public.google_calendar_sync_jobs j
+  where l.source_task_id is null and j.user_id=l.user_id
+    and j.payload->>'googleEventId'=l.google_event_id
+    and j.payload->>'calendarId'=l.calendar_id
+    and j.payload->>'taskId' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
+create index gcal_link_source_task on public.google_calendar_event_links(user_id,source_task_id);
+create function public.preserve_calendar_link_source() returns trigger
+language plpgsql set search_path=pg_catalog,public as $$
+begin
+  if new.task_id is not null then new.source_task_id:=new.task_id;
+  elsif tg_op='UPDATE' then new.source_task_id:=coalesce(old.source_task_id,old.task_id,new.source_task_id);
+  end if;
+  return new;
+end $$;
+create trigger preserve_calendar_link_source before insert or update of task_id,source_task_id
+  on public.google_calendar_event_links for each row execute function public.preserve_calendar_link_source();
 alter table public.google_calendar_sync_jobs add column lease_token uuid,
   add column lease_expires_at timestamptz, add column dedupe_key text;
 create unique index gcal_job_dedupe on public.google_calendar_sync_jobs(user_id,dedupe_key)
   where dedupe_key is not null;
 alter table public.tasks add column timezone text;
 alter table public.google_calendar_connections add column last_sync_attempt_at timestamptz,
-  add column sync_page_token text, add column sync_page_base_token text;
+  add column sync_page_token text, add column sync_page_base_token text,
+  add column calendar_selected boolean not null default false;
+-- Existing installations already selected a destination under the previous flow.
+update public.google_calendar_connections set calendar_selected=true;
 alter table public.tasks drop constraint tasks_recurrence_check;
 alter table public.tasks add constraint tasks_recurrence_check
   check (recurrence in ('none','daily','weekdays','weekly','monthly','yearly','custom'));
+
+-- RLS on user_id alone must not permit a child to reference another user's task.
+-- Validate existing rows too: inconsistent legacy references block this transaction
+-- for operator review instead of silently deleting or transferring private data.
+alter table public.tasks add constraint tasks_id_owner_unique unique(id,user_id);
+alter table public.recurrence_rules add constraint recurrence_rules_task_owner_fk
+  foreign key(task_id,user_id) references public.tasks(id,user_id) on delete cascade;
+alter table public.task_occurrences add constraint task_occurrences_task_owner_fk
+  foreign key(task_id,user_id) references public.tasks(id,user_id) on delete cascade;
+alter table public.reminder_jobs add constraint reminder_jobs_task_owner_fk
+  foreign key(task_id,user_id) references public.tasks(id,user_id) on delete cascade;
+alter table public.task_occurrences add constraint task_occurrences_id_task_owner_unique unique(id,task_id,user_id);
+alter table public.reminder_jobs add constraint reminder_jobs_occurrence_owner_fk
+  foreign key(occurrence_id,task_id,user_id) references public.task_occurrences(id,task_id,user_id) on delete cascade;
 
 -- Enforce list ownership even for direct PostgREST writes, without trusting UI checks.
 -- Existing invalid list references retain the task and move it to Inbox.
@@ -122,13 +159,15 @@ begin
     return coalesce(new,old);
   end if;
   t := case when tg_op = 'DELETE' then old else new end;
+  -- Profile/account cascades remove authorization and credentials as a unit.
+  -- Do not insert jobs referencing a profile which is itself being deleted.
+  if not exists(select 1 from public.profiles where id=t.user_id) then return coalesce(new,old); end if;
   if tg_op = 'UPDATE' and
      (to_jsonb(new) - array['updated_at','synced_with_google','synced_at','external_event_id']) =
      (to_jsonb(old) - array['updated_at','synced_with_google','synced_at','external_event_id']) then
     return new;
   end if;
-  select * into c from public.google_calendar_connections where user_id = t.user_id
-    and status <> 'disconnected';
+  select * into c from public.google_calendar_connections where user_id = t.user_id;
   if not found then return coalesce(new,old); end if;
   select * into l from public.google_calendar_event_links where user_id=t.user_id and task_id=t.id;
   if tg_op = 'DELETE' then
@@ -163,7 +202,7 @@ begin
   select * into t from public.tasks where id=v_task_id for update;
   if not found then return coalesce(new,old); end if;
   update public.tasks set updated_at=clock_timestamp() where id=t.id;
-  if exists(select 1 from public.google_calendar_connections where user_id=t.user_id and status<>'disconnected')
+  if exists(select 1 from public.google_calendar_connections where user_id=t.user_id)
     and (t.start_date is not null or t.due_date is not null or exists(
       select 1 from public.google_calendar_event_links where user_id=t.user_id and task_id=t.id)) then
     insert into public.google_calendar_sync_jobs(user_id,task_id,action,payload,dedupe_key)
@@ -174,6 +213,23 @@ begin
 end $$;
 create trigger calendar_subtask_change after insert or update or delete on public.subtasks
   for each row execute function public.enqueue_subtask_calendar_change();
+
+create function public.enqueue_calendar_connection_tasks() returns trigger
+language plpgsql security definer set search_path=pg_catalog,public as $$
+begin
+  if not new.calendar_selected or new.status='disconnected' then return new; end if;
+  if tg_op='UPDATE' and old.calendar_selected and old.status<>'disconnected' then return new; end if;
+  insert into public.google_calendar_sync_jobs(user_id,task_id,action,payload,dedupe_key)
+  select t.user_id,t.id,'update',jsonb_build_object('taskId',t.id),
+    'connect:'||new.id::text||':'||t.id::text||':'||txid_current()::text
+  from public.tasks t where t.user_id=new.user_id and
+    (t.start_date is not null or t.due_date is not null or exists(
+      select 1 from public.google_calendar_event_links l where l.user_id=t.user_id and l.task_id=t.id))
+  on conflict(user_id,dedupe_key) where dedupe_key is not null do nothing;
+  return new;
+end $$;
+create trigger calendar_connection_backfill after insert or update of calendar_selected,status
+  on public.google_calendar_connections for each row execute function public.enqueue_calendar_connection_tasks();
 
 -- A single PostgREST RPC call is one PostgreSQL transaction: constraint failures
 -- roll back parent, children, and all outbox rows together.
@@ -316,7 +372,8 @@ grant execute on function public.claim_calendar_sync_jobs(uuid,integer,integer),
 
 -- Compare-and-set protects edits made while Google's response was in flight.
 create function public.apply_calendar_remote(p_user_id uuid,p_task_id uuid,p_expected_updated_at timestamptz,
-  p_updates jsonb,p_link_id uuid,p_etag text,p_payload jsonb,p_hash text,p_deleted boolean default false)
+  p_updates jsonb,p_link_id uuid,p_etag text,p_payload jsonb,p_hash text,p_deleted boolean default false,
+  p_local_payload jsonb default null)
 returns boolean language plpgsql security definer set search_path=pg_catalog,public as $$
 declare t public.tasks%rowtype; v_patch jsonb; v_prior text;
 begin
@@ -342,15 +399,16 @@ begin
     synced_at=clock_timestamp(),external_event_id=case when p_deleted then null else external_event_id end
     where id=p_task_id returning * into t;
   update public.google_calendar_event_links set etag=p_etag,base_payload=p_payload,sync_hash=p_hash,
+    local_payload=p_local_payload,
     base_task_updated_at=t.updated_at,conflict_remote=null,deleted_remotely=p_deleted,
     status='synced',error_message=null,last_synced_at=clock_timestamp(),updated_at=clock_timestamp()
     where id=p_link_id;
   perform set_config('planora.calendar_inbound',coalesce(v_prior,''),true);
   return true;
 end $$;
-revoke all on function public.apply_calendar_remote(uuid,uuid,timestamptz,jsonb,uuid,text,jsonb,text,boolean)
+revoke all on function public.apply_calendar_remote(uuid,uuid,timestamptz,jsonb,uuid,text,jsonb,text,boolean,jsonb)
   from public,anon,authenticated;
-grant execute on function public.apply_calendar_remote(uuid,uuid,timestamptz,jsonb,uuid,text,jsonb,text,boolean) to service_role;
+grant execute on function public.apply_calendar_remote(uuid,uuid,timestamptz,jsonb,uuid,text,jsonb,text,boolean,jsonb) to service_role;
 
 create function public.select_calendar_connection(p_user_id uuid,p_calendar_id text,p_calendar_name text)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
@@ -361,15 +419,18 @@ begin
   if nullif(trim(p_calendar_id),'') is null then raise exception 'Calendar ID required'; end if;
   if c.calendar_id is distinct from p_calendar_id then
     if exists(select 1 from public.google_calendar_sync_locks where user_id=p_user_id and lease_expires_at>clock_timestamp())
-      or exists(select 1 from public.google_calendar_event_links where user_id=p_user_id)
+      or exists(select 1 from public.google_calendar_event_links where user_id=p_user_id and not deleted_remotely)
       or exists(select 1 from public.google_calendar_sync_jobs where user_id=p_user_id and
-        (status in ('pending','processing') or (status='failed' and attempts<5))) then
+        action='delete' and status<>'completed') then
       raise exception 'Disconnect and finish existing calendar synchronization before switching calendars';
     end if;
-    update public.google_calendar_connections set calendar_id=p_calendar_id,calendar_name=p_calendar_name,
-      next_sync_token=null,sync_page_token=null,sync_page_base_token=null,updated_at=clock_timestamp()
-      where user_id=p_user_id returning * into c;
   end if;
+  update public.google_calendar_connections set calendar_id=p_calendar_id,calendar_name=p_calendar_name,
+    calendar_selected=true,
+    next_sync_token=case when c.calendar_id is distinct from p_calendar_id then null else next_sync_token end,
+    sync_page_token=case when c.calendar_id is distinct from p_calendar_id then null else sync_page_token end,
+    sync_page_base_token=case when c.calendar_id is distinct from p_calendar_id then null else sync_page_base_token end,
+    updated_at=clock_timestamp() where user_id=p_user_id returning * into c;
   return to_jsonb(c);
 end $$;
 revoke all on function public.select_calendar_connection(uuid,text,text) from public,anon,authenticated;
@@ -377,5 +438,6 @@ grant execute on function public.select_calendar_connection(uuid,text,text) to s
 
 -- Trigger-only functions are not callable application RPCs.
 revoke all on function public.check_task_list_owner(),public.reassign_deleted_list_tasks(),
-  public.enqueue_task_calendar_change(),public.enqueue_subtask_calendar_change() from public,anon,authenticated;
+  public.enqueue_task_calendar_change(),public.enqueue_subtask_calendar_change(),
+  public.preserve_calendar_link_source(),public.enqueue_calendar_connection_tasks() from public,anon,authenticated;
 commit;

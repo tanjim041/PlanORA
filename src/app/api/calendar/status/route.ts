@@ -20,6 +20,7 @@ export async function GET() {
       connection: connection ? {
         id: connection.id, userId: connection.userId,
         calendarId: connection.calendarId, calendarName: connection.calendarName,
+        calendarSelected: Boolean(connection.calendarSelected),
         status: connection.status, errorMessage: connection.errorMessage,
         lastSyncedAt: connection.lastSyncedAt, twoWayEnabled: connection.twoWayEnabled,
         createdAt: connection.createdAt, updatedAt: connection.updatedAt,

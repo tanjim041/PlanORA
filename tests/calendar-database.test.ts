@@ -2,6 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { SupabaseTaskRepository } from '@/services/supabase/supabase-task-repository';
 
 // Real PostgreSQL (WASM), not a mock query builder. This verifies SQL transactions,
 // constraints, RLS and grants locally; it is not a live Supabase/Google test.
@@ -12,6 +14,17 @@ const SUB = '44444444-4444-4444-8444-444444444444';
 const LINK = '55555555-5555-4555-8555-555555555555';
 const LIST = '66666666-6666-4666-8666-666666666666';
 let db: PGlite;
+let migratedCredentials: Array<{user_id:string;encrypted_refresh_token:string}>;
+const bootstrapSQL = `
+  create role anon; create role authenticated; create role service_role bypassrls;
+  create schema auth;
+  create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}');
+  create function auth.uid() returns uuid language sql stable as
+    $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+  grant usage on schema public,auth to anon,authenticated,service_role;
+  grant execute on function auth.uid() to anon,authenticated,service_role;
+  alter default privileges in schema public grant all on tables to anon,authenticated,service_role;
+`;
 
 async function asUser(id = USER) {
   await db.exec(`reset role; set role authenticated; select set_config('request.jwt.claim.sub','${id}',false);`);
@@ -29,32 +42,56 @@ async function save(patch: Record<string, unknown>, subtasks: unknown = [], crea
 describe('Calendar corrective migration executed by PostgreSQL', () => {
   beforeAll(async () => {
     db = new PGlite();
-    await db.exec(`
-      create role anon; create role authenticated; create role service_role bypassrls;
-      create schema auth;
-      create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}');
-      create function auth.uid() returns uuid language sql stable as
-        $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
-      grant usage on schema public,auth to anon,authenticated,service_role;
-      grant execute on function auth.uid() to anon,authenticated,service_role;
-      alter default privileges in schema public grant all on tables to anon,authenticated,service_role;
-    `);
+    await db.exec(bootstrapSQL);
     const directory = path.resolve('supabase/migrations');
     for (const file of (await readdir(directory)).filter((name) => /^\d+_.+\.sql$/.test(name)).sort()) {
       let sql = await readFile(path.join(directory, file), 'utf8');
       // PGlite has built-in gen_random_uuid; the optional pgcrypto extension bundle is not needed.
       sql = sql.replace(/create extension if not exists "pgcrypto";/i, '');
       await db.exec(sql);
+      if (file.includes('000005_')) {
+        await db.exec(`insert into auth.users(id,email) values('${USER}','legacy@example.test'),('${OTHER}','combined@example.test');
+          insert into google_calendar_connections(user_id,encrypted_refresh_token,access_token)
+          values('${USER}','legacy-encrypted-fixture','legacy-access-fixture');`);
+      }
+      if (file.includes('000007_')) {
+        // Simulate tokens left in metadata by the prior combined-file upgrade path.
+        await db.exec(`insert into google_calendar_connections(user_id,encrypted_refresh_token,access_token)
+          values('${OTHER}','combined-encrypted-fixture','combined-access-fixture');`);
+      }
     }
+    migratedCredentials=(await db.query<{user_id:string;encrypted_refresh_token:string}>(
+      'select user_id,encrypted_refresh_token from google_calendar_credentials order by user_id')).rows;
   }, 30_000);
 
   beforeEach(async () => {
     await db.exec(`reset role; truncate auth.users cascade;
       insert into auth.users(id,email) values('${USER}','owner@example.test'),('${OTHER}','other@example.test');
-      insert into public.google_calendar_connections(user_id) values('${USER}');`);
+      insert into public.google_calendar_connections(user_id,calendar_selected) values('${USER}',true);`);
     await asUser();
   });
   afterAll(async () => { await db?.close(); });
+
+  it('preserves credentials from both numbered and old combined migration upgrade paths', () => {
+    expect(migratedCredentials).toEqual([
+      {user_id:USER,encrypted_refresh_token:'legacy-encrypted-fixture'},
+      {user_id:OTHER,encrypted_refresh_token:'combined-encrypted-fixture'},
+    ]);
+  });
+
+  it('executes the generated combined schema on a fresh database', async () => {
+    const fresh = new PGlite();
+    try {
+      await fresh.exec(bootstrapSQL);
+      const sql = (await readFile(path.resolve('supabase/migrations/combined_migration.sql'),'utf8'))
+        .replace(/create extension if not exists "pgcrypto";/i,'');
+      await fresh.exec(sql);
+      const result=await fresh.query<{available:boolean}>("select to_regprocedure('public.save_task_atomic(jsonb,jsonb,boolean)') is not null as available");
+      expect(result.rows[0].available).toBe(true);
+      const access=await fresh.query<{allowed:boolean}>("select has_table_privilege('authenticated','public.google_calendar_credentials','SELECT') as allowed");
+      expect(access.rows[0].allowed).toBe(false);
+    } finally { await fresh.close(); }
+  },20_000);
 
   it('rolls back parent, subtask replacement and outbox if a child fails', async () => {
     await save({}, [{ id: SUB, title: 'Existing child' }]);
@@ -70,6 +107,39 @@ describe('Calendar corrective migration executed by PostgreSQL', () => {
     expect(await scalar('select count(*)::int from google_calendar_sync_jobs')).toBe(0);
   });
 
+  it('runs the actual repository create/update/delete path through transactional PostgreSQL RPCs', async () => {
+    const client={
+      auth:{ getUser:async()=>({data:{user:{id:USER}}}) },
+      rpc:async(name:string,args:Record<string,unknown>)=>{
+        try {
+          const data=name==='save_task_atomic'
+            ? await scalar('select save_task_atomic($1::jsonb,$2::jsonb,$3)',[
+              JSON.stringify(args.p_task),args.p_subtasks===null?null:JSON.stringify(args.p_subtasks),args.p_create])
+            : await scalar('select delete_task_atomic($1)',[args.p_task_id]);
+          return {data,error:null};
+        } catch(error) { return {data:null,error}; }
+      },
+    } as unknown as SupabaseClient;
+    const repository=new SupabaseTaskRepository(client);
+    const created=await repository.createTask({
+      id:TASK,title:'Created via repository',completed:false,priority:'high',listId:'inbox',
+      startDate:'2026-10-14',startTime:'12:00',timezone:'Asia/Dhaka',isImportant:false,inMyDay:false,
+      subtasks:[{id:SUB,title:'Child',completed:false}],createdAt:new Date().toISOString(),
+      repeat:'weekly',recurrenceRule:{frequency:'weekly',interval:2,endType:'never'},
+    });
+    expect(created.subtasks[0].id).toBe(SUB);
+    expect(created.timezone).toBe('Asia/Dhaka');
+    expect(created.recurrenceRule?.interval).toBe(2);
+    await expect(repository.updateTask(TASK,{title:'Rollback',subtasks:[{id:SUB,title:' ',completed:true}]})).rejects.toThrow();
+    expect(await scalar('select title from tasks where id=$1',[TASK])).toBe('Created via repository');
+    const updated=await repository.updateTask(TASK,{title:'Saved',startTime:undefined,subtasks:[{id:SUB,title:'Child',completed:true}]});
+    expect(updated.startTime).toBeUndefined();
+    expect(updated.subtasks[0].completed).toBe(true);
+    await repository.deleteTask(TASK);
+    expect(await scalar('select count(*)::int from tasks')).toBe(0);
+    expect(await scalar('select count(*)::int from google_calendar_sync_jobs where action=\'delete\'')).toBe(1);
+  });
+
   it('rejects cross-owner tasks and list references at database level', async () => {
     await db.exec(`reset role; insert into task_lists(id,user_id,name) values('${LIST}','${OTHER}','Private');`);
     await asUser();
@@ -80,6 +150,19 @@ describe('Calendar corrective migration executed by PostgreSQL', () => {
     await expect(db.query('update tasks set list_id=$1 where id=$2', [LIST, TASK])).resolves.toMatchObject({ affectedRows: 0 });
     await asUser();
     await expect(db.query('update tasks set list_id=$1 where id=$2', [LIST, TASK])).rejects.toThrow(/owner/);
+  });
+
+  it('rejects cross-owner recurrence, occurrence, and reminder references', async () => {
+    await save({});
+    await asUser(OTHER);
+    await expect(db.query("insert into recurrence_rules(task_id,user_id,frequency) values($1,$2,'daily')",[TASK,OTHER])).rejects.toThrow(/foreign key/);
+    await expect(db.query("insert into task_occurrences(task_id,user_id,occurrence_date) values($1,$2,'2026-10-14')",[TASK,OTHER])).rejects.toThrow(/foreign key/);
+    await expect(db.query("insert into reminder_jobs(task_id,user_id,remind_at) values($1,$2,now())",[TASK,OTHER])).rejects.toThrow(/foreign key/);
+    await asUser();
+    await db.query("insert into task_occurrences(id,task_id,user_id,occurrence_date) values($1,$2,$3,'2026-10-14')",[SUB,TASK,USER]);
+    const otherTask='77777777-7777-4777-8777-777777777777';
+    await save({id:otherTask});
+    await expect(db.query("insert into reminder_jobs(task_id,user_id,occurrence_id,remind_at) values($1,$2,$3,now())",[otherTask,USER,SUB])).rejects.toThrow(/foreign key/);
   });
 
   it('denies credentials, nonce reads, queue tampering and privileged RPCs to authenticated users', async () => {
@@ -119,7 +202,12 @@ describe('Calendar corrective migration executed by PostgreSQL', () => {
     expect(rows[0].task_id).toBeNull();
     expect(rows[0].payload).toMatchObject({taskId:TASK,googleEventId:'remote-event',calendarId:'chosen-calendar',linkId:LINK});
     expect(await scalar('select task_id from google_calendar_event_links where id=$1',[LINK])).toBeNull();
+    expect(await scalar('select source_task_id from google_calendar_event_links where id=$1',[LINK])).toBe(TASK);
     expect(await scalar('select count(*)::int from subtasks')).toBe(0);
+    await save({title:'Restored'});
+    expect(await scalar('select task_id from google_calendar_event_links where id=$1',[LINK])).toBeNull();
+    expect(await scalar('select source_task_id from google_calendar_event_links where id=$1',[LINK])).toBe(TASK);
+    expect(await scalar('select payload->>\'googleEventId\' from google_calendar_sync_jobs where action=\'delete\'')).toBe('remote-event');
   });
 
   it('leases jobs once, reclaims expired work, and fences stale worker completion', async () => {
@@ -151,7 +239,34 @@ describe('Calendar corrective migration executed by PostgreSQL', () => {
     await db.query('select release_calendar_sync_lock($1,$2)',[USER,lease]);
     await asUser(); await save({});
     await db.exec('reset role; set role service_role;');
+    // Pending create/update jobs read the selected calendar when executed.
+    expect(await scalar<Record<string,unknown>>('select select_calendar_connection($1,$2,$3)',[USER,'other','Other'])).toMatchObject({calendar_id:'other'});
+    await db.exec(`insert into google_calendar_event_links(id,user_id,task_id,google_event_id)
+      values('${LINK}','${USER}','${TASK}','remote');`);
+    await expect(db.query('select select_calendar_connection($1,$2,$3)',[USER,'third','Third'])).rejects.toThrow(/switching/);
+    await db.exec('update google_calendar_event_links set deleted_remotely=true;');
+    expect(await scalar<Record<string,unknown>>('select select_calendar_connection($1,$2,$3)',[USER,'third','Third'])).toMatchObject({calendar_id:'third'});
+    await asUser(); await db.query('select delete_task_atomic($1)',[TASK]);
+    await db.exec('reset role; set role service_role;');
     await expect(db.query('select select_calendar_connection($1,$2,$3)',[USER,'other','Other'])).rejects.toThrow(/switching/);
+  });
+
+  it('backfills existing tasks only after explicit selection, and retains disconnected changes', async () => {
+    await db.exec('reset role; delete from google_calendar_connections;');
+    await asUser(); await save({});
+    expect(await scalar('select count(*)::int from google_calendar_sync_jobs')).toBe(0);
+    await db.exec(`reset role; insert into google_calendar_connections(user_id) values('${USER}'); set role service_role;`);
+    expect(await scalar('select calendar_selected from google_calendar_connections')).toBe(false);
+    expect(await scalar('select count(*)::int from google_calendar_sync_jobs')).toBe(0);
+    await db.query('select select_calendar_connection($1,$2,$3)',[USER,'chosen','Chosen']);
+    expect(await scalar('select count(*)::int from google_calendar_sync_jobs')).toBe(1);
+    await db.exec("update google_calendar_connections set status='syncing'; update google_calendar_connections set status='connected';");
+    expect(await scalar('select count(*)::int from google_calendar_sync_jobs')).toBe(1);
+    await db.exec("update google_calendar_connections set status='disconnected';");
+    await asUser(); await save({title:'While disconnected'},null,false);
+    expect(await scalar('select count(*)::int from google_calendar_sync_jobs')).toBe(2);
+    await db.exec("reset role; update google_calendar_connections set status='connected';");
+    expect(await scalar('select count(*)::int from google_calendar_sync_jobs')).toBe(3);
   });
 
   it('applies remote edits transactionally with CAS and suppresses synchronization echo', async () => {
@@ -161,7 +276,8 @@ describe('Calendar corrective migration executed by PostgreSQL', () => {
     const revision=await scalar<string>('select updated_at::text from tasks where id=$1',[TASK]);
     const args=[USER,TASK,revision,JSON.stringify({title:'Remote',end_date:'2026-10-14',end_time:'13:30',duration_minutes:90,completed:true}),LINK,'etag','{}','hash',false];
     const jobsBefore=await scalar('select count(*)::int from google_calendar_sync_jobs');
-    expect(await scalar('select apply_calendar_remote($1,$2,$3,$4,$5,$6,$7,$8,$9)',args)).toBe(true);
+    expect(await scalar('select apply_calendar_remote($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[...args,JSON.stringify({summary:'Remote'})])).toBe(true);
+    expect(await scalar('select local_payload from google_calendar_event_links where id=$1',[LINK])).toEqual({summary:'Remote'});
     expect(await scalar('select title from tasks where id=$1',[TASK])).toBe('Remote');
     expect(await scalar('select completed from tasks where id=$1',[TASK])).toBe(true);
     expect(await scalar('select count(*)::int from google_calendar_sync_jobs')).toBe(jobsBefore);
@@ -178,5 +294,15 @@ describe('Calendar corrective migration executed by PostgreSQL', () => {
     expect(await scalar('select interval_val from recurrence_rules where task_id=$1',[TASK])).toBe(2);
     await expect(save({title:'Rollback',recurrence_rule:{frequency:'invalid'}},null,false)).rejects.toThrow();
     expect(await scalar('select title from tasks where id=$1',[TASK])).toBe('Before');
+  });
+
+  it('allows account deletion cascades without inserting jobs for the removed owner', async () => {
+    await save({}, [{id:SUB,title:'Child'}]);
+    await db.exec(`reset role; insert into google_calendar_event_links(id,user_id,task_id,google_event_id)
+      values('${LINK}','${USER}','${TASK}','remote');`);
+    await db.query('delete from auth.users where id=$1',[USER]);
+    expect(await scalar('select count(*)::int from tasks')).toBe(0);
+    expect(await scalar('select count(*)::int from google_calendar_event_links')).toBe(0);
+    expect(await scalar('select count(*)::int from google_calendar_sync_jobs')).toBe(0);
   });
 });

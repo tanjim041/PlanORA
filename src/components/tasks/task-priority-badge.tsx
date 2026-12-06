@@ -1,5 +1,5 @@
 import React from "react";
-import { PriorityLevel } from "@/types/task";
+import { PriorityLevel } from "@/domain/types";
 import { AlertCircle, Flame, ArrowUpRight, ArrowDown } from "lucide-react";
 
 import { PRIORITY_CONFIG, PriorityMeta } from "@/domain/priority-config";

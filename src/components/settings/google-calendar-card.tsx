@@ -15,6 +15,7 @@ import {
   ChevronDown
 } from "lucide-react";
 import { formatDistanceToNow, parseISO } from "date-fns";
+import { CalendarConflicts } from "./calendar-conflicts";
 
 export const GoogleCalendarCard: React.FC = () => {
   const {
@@ -175,6 +176,9 @@ export const GoogleCalendarCard: React.FC = () => {
       ) : (
         /* Connected State: Sync controls & Settings */
         <div className="space-y-4 pt-1 border-t border-neutral-100 dark:border-neutral-800">
+          {calendarConnection?.calendarSelected === false && <p role="status" className="text-xs text-blue-700 dark:text-blue-300">
+            Choose a destination calendar below to start automatic synchronization.
+          </p>}
           {/* Target Calendar Selector */}
           <div className="rounded-xl border border-neutral-200/80 bg-neutral-50/50 p-3 dark:border-neutral-800 dark:bg-neutral-900/40">
             <div className="flex items-center justify-between text-xs">
@@ -256,7 +260,7 @@ export const GoogleCalendarCard: React.FC = () => {
               <button
                 type="button"
                 onClick={() => syncGoogleCalendarNow()}
-                disabled={isCalendarSyncing}
+                disabled={isCalendarSyncing || calendarConnection?.calendarSelected === false}
                 className="flex items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3.5 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700 transition-colors shadow-xs cursor-pointer"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${isCalendarSyncing ? "animate-spin" : ""}`} />
@@ -273,6 +277,10 @@ export const GoogleCalendarCard: React.FC = () => {
               </button>
             </div>
           </div>
+          <CalendarConflicts
+            refreshKey={`${calendarConnection?.updatedAt || ""}:${isCalendarSyncing}`}
+            onResolved={loadCalendarConnection}
+          />
         </div>
       )}
 
@@ -286,7 +294,7 @@ export const GoogleCalendarCard: React.FC = () => {
             </div>
 
             <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">
-              Planora will stop synchronizing scheduled tasks with Google Calendar and revoke stored OAuth tokens.
+              Planora will stop synchronizing scheduled tasks and remove its stored Google credentials. You can also revoke access in your Google Account settings.
             </p>
 
             <label className="flex items-center gap-2 text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer pt-1">

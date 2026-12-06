@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { encryptCredential, decryptCredential } from "@/lib/server-encryption";
-import { GoogleCalendarService, googleCalendarService } from "@/services/calendar/google-calendar-service";
+import { GoogleCalendarService } from "@/services/calendar/google-calendar-service";
 import { SyncQueueService } from "@/services/calendar/sync-queue-service";
 import { duplicateTask } from "@/domain/task-selectors";
 import { Task, Subtask } from "@/domain/types";
@@ -92,76 +92,8 @@ describe("Security Remediation & Regression Verification Suite", () => {
     });
   });
 
-  describe("A2: Secure OAuth State with Expiration & Single-Use Replay Protection (P9-02)", () => {
-    it("rejects state verification if state record does not exist or user mismatches", async () => {
-      const service = new GoogleCalendarService();
-      mockAdmin.maybeSingle.mockResolvedValueOnce({
-        data: null,
-        error: null,
-      });
-
-      await expect(
-        service.verifyAndConsumeOAuthState("nonexistent-state", "user-123")
-      ).rejects.toThrow(/invalid, expired, or replayed/i);
-    });
-
-    it("rejects state verification if state has already been consumed (replay attempt)", async () => {
-      const service = new GoogleCalendarService();
-      mockAdmin.maybeSingle.mockResolvedValueOnce({
-        data: {
-          state: "replayed-state-nonce",
-          user_id: "user-123",
-          used: true,
-          expires_at: new Date(Date.now() + 60000).toISOString(),
-        },
-        error: null,
-      });
-
-      await expect(
-        service.verifyAndConsumeOAuthState("replayed-state-nonce", "user-123")
-      ).rejects.toThrow(/invalid, expired, or replayed/i);
-    });
-
-    it("rejects state verification if state has expired", async () => {
-      const service = new GoogleCalendarService();
-      mockAdmin.maybeSingle.mockResolvedValueOnce({
-        data: {
-          state: "expired-state-nonce",
-          user_id: "user-123",
-          used: false,
-          expires_at: new Date(Date.now() - 60000).toISOString(), // expired in the past
-        },
-        error: null,
-      });
-
-      await expect(
-        service.verifyAndConsumeOAuthState("expired-state-nonce", "user-123")
-      ).rejects.toThrow(/expired/i);
-    });
-
-    it("accepts valid state and atomically marks it as used (single-use consumption)", async () => {
-      const service = new GoogleCalendarService();
-      mockAdmin.maybeSingle.mockResolvedValueOnce({
-        data: {
-          state: "fresh-valid-state-nonce",
-          user_id: "user-123",
-          used: false,
-          expires_at: new Date(Date.now() + 600000).toISOString(),
-          redirect_path: "/calendar",
-        },
-        error: null,
-      });
-
-      const res = await service.verifyAndConsumeOAuthState("fresh-valid-state-nonce", "user-123");
-      expect(res.redirectPath).toBe("/calendar");
-
-      // Verify state was marked used
-      expect(mockAdmin.from).toHaveBeenCalledWith("google_calendar_oauth_states");
-      expect(mockAdmin.update).toHaveBeenCalledWith(
-        expect.objectContaining({ used: true })
-      );
-    });
-  });
+  // OAuth replay/expiry and session-binding coverage now lives in
+  // calendar-oauth-security.test.ts, calendar-oauth-routes.test.ts, and SQL transaction tests.
 
   describe("B: Database Integrity & Domain Logic (P9-03, P9-05, P9-06, P9-10)", () => {
     it("generates valid RFC 4122 v4 UUIDs for duplicated tasks and all subtasks", () => {
@@ -248,67 +180,12 @@ describe("Security Remediation & Regression Verification Suite", () => {
       expect(delay3).toBe(12000); // 2^3 * 1500 = 12000ms
     });
 
-    it("marks job as dead-letter failed when attempts exceed MAX_JOB_ATTEMPTS (5)", async () => {
+    it("caps backoff to prevent unbounded retry delays", () => {
       const queue = new SyncQueueService();
-
-      vi.spyOn(googleCalendarService, "getConnection").mockResolvedValue({
-        id: "conn-1",
-        userId: "user-1",
-        calendarId: "primary",
-        calendarName: "Planora Tasks",
-        status: "connected",
-        twoWayEnabled: false,
-      } as any);
-
-      let jobClaimed = false;
-      mockAdmin.rpc.mockImplementation((funcName: string) => {
-        if (funcName === "acquire_calendar_sync_lock") {
-          return Promise.resolve({ data: true, error: null });
-        }
-        if (funcName === "claim_calendar_sync_jobs") {
-          if (jobClaimed) {
-            return Promise.resolve({ data: [], error: null });
-          }
-          jobClaimed = true;
-          return Promise.resolve({
-            data: [
-              {
-                id: "job-attempt-4",
-                task_id: "task-deleted-remote",
-                user_id: "user-1",
-                action: "create",
-                status: "processing",
-                attempts: 4,
-                lease_token: "mock-lease-token",
-              },
-            ],
-            error: null,
-          });
-        }
-        return Promise.resolve({ data: true, error: null });
-      });
-
-      // Mock task lookup
-      mockAdmin.maybeSingle.mockResolvedValue({
-        data: { id: "task-deleted-remote", title: "Test Task" },
-        error: null,
-      });
-
-      // Spy on executeJob to throw
-      vi.spyOn(queue as any, "executeJob").mockRejectedValue(new Error("Network timeout"));
-
-      const res = await queue.processQueue("user-1");
-      expect(res.processed).toBe(1);
-      expect(res.failed).toBe(1);
-
-      // Verify failure dispatched to finish_calendar_sync_job with error details
-      expect(mockAdmin.rpc).toHaveBeenCalledWith(
-        "finish_calendar_sync_job",
-        expect.objectContaining({
-          p_job_id: "job-attempt-4",
-          p_error: "Network timeout",
-        })
-      );
+      expect(queue.calculateBackoffMs(30)).toBe(60 * 60 * 1000);
     });
+    // Actual worker paths are covered in calendar-worker.test.ts; database
+    // transaction tests verify exhausted attempts, claims and lease fencing.
+
   });
 });
