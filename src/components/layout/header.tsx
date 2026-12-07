@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Image from "next/image";
 import { usePlanoraStore } from "@/store/use-planora-store";
 import { format } from "date-fns";
 import { 
@@ -126,9 +127,12 @@ export const Header: React.FC = () => {
             aria-label="Open profile menu"
           >
             {userAvatar ? (
-              <img
+              <Image
                 src={userAvatar}
                 alt={userName || "User Avatar"}
+                width={32}
+                height={32}
+                unoptimized
                 className="h-8 w-8 rounded-full object-cover"
               />
             ) : (

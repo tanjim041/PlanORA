@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
 import { usePlanoraStore } from "@/store/use-planora-store";
 import { 
@@ -157,9 +158,12 @@ export const SettingsModal: React.FC = () => {
             {/* User Profile Overview */}
             <div className="flex items-center gap-3 rounded-2xl border border-neutral-200/80 bg-neutral-50/70 p-3.5 dark:border-neutral-800 dark:bg-neutral-800/40">
               {userAvatar ? (
-                <img
+                <Image
                   src={userAvatar}
                   alt={userName || "User Avatar"}
+                  width={44}
+                  height={44}
+                  unoptimized
                   className="h-11 w-11 rounded-full object-cover shrink-0 border border-neutral-200 dark:border-neutral-700"
                 />
               ) : (

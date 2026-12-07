@@ -97,9 +97,15 @@ export const Sidebar: React.FC = () => {
               <span className="text-base font-bold tracking-tight text-neutral-900 dark:text-neutral-50 font-sans">
                 PLANORA
               </span>
-              <span className="rounded-full bg-amber-100 px-1.5 py-0.2 text-[9px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
-                DEMO
-              </span>
+              {isDemo ? (
+                <span className="rounded-full bg-amber-100 px-1.5 py-0.2 text-[9px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                  DEMO
+                </span>
+              ) : (
+                <span className="rounded-full bg-emerald-100 px-1.5 py-0.2 text-[9px] font-bold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
+                  CLOUD
+                </span>
+              )}
             </div>
             <p className="text-[10px] text-neutral-400 font-medium tracking-wide">
               Editorial Kinetic Workspace

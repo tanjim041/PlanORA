@@ -7,7 +7,7 @@ const DEFAULT_DEMO_USER: UserSession = {
   isAuthenticated: true,
   userEmail: "elena.vance@planora.design",
   userName: "Elena Vance",
-  userAvatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
+  userAvatar: "",
   isDemo: true,
 };
 

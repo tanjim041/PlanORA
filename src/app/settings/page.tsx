@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Image from "next/image";
 import { WorkspaceShell } from "@/components/layout/workspace-shell";
 import { usePlanoraStore } from "@/store/use-planora-store";
 import { 
@@ -99,9 +100,12 @@ export default function SettingsRoutePage() {
         {/* User Profile Overview */}
         <div className="flex items-center gap-4 rounded-2xl border border-neutral-200/80 bg-white p-4 shadow-xs dark:border-neutral-800 dark:bg-neutral-900">
           {userAvatar ? (
-            <img
+            <Image
               src={userAvatar}
               alt={userName || "User Avatar"}
+              width={48}
+              height={48}
+              unoptimized
               className="h-12 w-12 rounded-full object-cover shrink-0 border border-neutral-200 dark:border-neutral-700"
             />
           ) : (
