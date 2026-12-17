@@ -202,13 +202,6 @@ export const WeekCalendarView: React.FC = () => {
           >
             Day
           </button>
-          <button
-            type="button"
-            onClick={() => setActiveView("split")}
-            className="hidden sm:inline-block rounded-lg px-3 py-1.5 text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
-          >
-            Split View
-          </button>
         </div>
       </div>
 

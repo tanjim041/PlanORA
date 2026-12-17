@@ -10,7 +10,6 @@ export type TaskListCategory =
   | 'calendar-month'
   | 'calendar-week'
   | 'calendar-day'
-  | 'split'
   | string;
 
 export interface Subtask {

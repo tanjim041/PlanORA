@@ -10,8 +10,7 @@ import {
   Calendar, 
   Plus, 
   Moon, 
-  X,
-  Columns2
+  X
 } from "lucide-react";
 
 export const CommandPalette: React.FC = () => {
@@ -82,15 +81,6 @@ export const CommandPalette: React.FC = () => {
       icon: Calendar,
       action: () => {
         setActiveView("calendar-month");
-        setCommandPaletteOpen(false);
-      },
-    },
-    {
-      id: "view-split",
-      label: "Open Split View (Tasks + Calendar)",
-      icon: Columns2,
-      action: () => {
-        setActiveView("split");
         setCommandPaletteOpen(false);
       },
     },

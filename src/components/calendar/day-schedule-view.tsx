@@ -155,13 +155,6 @@ export const DayScheduleView: React.FC = () => {
             >
               Day
             </button>
-            <button
-              type="button"
-              onClick={() => setActiveView("split")}
-              className="rounded-lg px-2.5 py-1 text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
-            >
-              Split View
-            </button>
           </div>
 
           <button

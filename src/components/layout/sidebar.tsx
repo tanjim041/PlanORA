@@ -12,7 +12,6 @@ import {
   CheckCircle2, 
   Calendar, 
   Clock, 
-  Columns2, 
   Plus, 
   Settings, 
   Moon, 
@@ -72,7 +71,6 @@ export const Sidebar: React.FC = () => {
     { id: "calendar-month", href: "/calendar?view=month", label: "Month Calendar", icon: Calendar },
     { id: "calendar-week", href: "/calendar?view=week", label: "Week Schedule", icon: Layers },
     { id: "calendar-day", href: "/calendar?view=day", label: "Day Agenda", icon: Clock },
-    { id: "split", href: "/calendar?view=split", label: "Split View", icon: Columns2 },
   ];
 
   const listColors = ["#3B82F6", "#8B5CF6", "#10B981", "#F59E0B", "#EF4444", "#EC4899"];

@@ -79,14 +79,14 @@ export const Header: React.FC = () => {
 
       {/* Right: Actions */}
       <div className="flex items-center gap-2 md:gap-3">
-        {/* Fast Quick Add Button */}
+        {/* Fast Quick Add Button (Desktop / Tablet; mobile uses MobileFab) */}
         <button
           type="button"
           onClick={() => setCreateModalOpen(true)}
-          className="flex items-center gap-1.5 rounded-xl bg-neutral-900 px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200 transition-all press-scale"
+          className="hidden md:flex items-center gap-1.5 rounded-xl bg-neutral-900 px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200 transition-all press-scale"
         >
           <Plus className="h-4 w-4" />
-          <span className="hidden sm:inline">New Task</span>
+          <span>New Task</span>
         </button>
 
         {/* Notifications Bell */}
