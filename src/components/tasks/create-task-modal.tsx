@@ -11,7 +11,6 @@ import {
   Calendar, 
   Clock, 
   Folder, 
-  Sun, 
   Star, 
   Check,
   ListTodo,
@@ -37,7 +36,6 @@ export const CreateTaskModal: React.FC = () => {
   const [dueTime, setDueTime] = useState<string>("");
   const [isAllDay, setIsAllDay] = useState<boolean>(false);
   const [listId, setListId] = useState<string>("inbox");
-  const [inMyDay, setInMyDay] = useState<boolean>(true);
   const [isImportant, setIsImportant] = useState<boolean>(false);
   const [reminder, setReminder] = useState<ReminderTiming>("none");
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -109,7 +107,7 @@ export const CreateTaskModal: React.FC = () => {
       dueDate: dueDate || undefined,
       dueTime: isAllDay ? undefined : dueTime || undefined,
       isImportant: isImportant || priority === "urgent" || priority === "high",
-      inMyDay,
+      inMyDay: false,
       subtasks: finalSubtasks,
       reminder,
       repeat: "none",
@@ -336,21 +334,8 @@ export const CreateTaskModal: React.FC = () => {
               </div>
             </div>
 
-            {/* Quick Toggles */}
+            {/* Quick Toggle */}
             <div className="flex items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setInMyDay(!inMyDay)}
-                className={`flex-1 flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-medium transition-colors ${
-                  inMyDay
-                    ? "border-amber-400 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300 font-semibold"
-                    : "border-neutral-200 text-neutral-600 dark:border-neutral-800 dark:text-neutral-400"
-                }`}
-              >
-                <Sun className="h-3.5 w-3.5" />
-                <span>My Day</span>
-              </button>
-
               <button
                 type="button"
                 onClick={() => setIsImportant(!isImportant)}
